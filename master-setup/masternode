@@ -1,0 +1,251 @@
+##############################################
+# 1. Update the Operating System
+##############################################
+
+sudo apt update
+sudo apt upgrade -y
+
+##############################################
+# 2. Install Required Packages
+##############################################
+
+sudo apt install -y curl wget gnupg2 software-properties-common
+
+##############################################
+# 3. Enable Time Synchronization
+##############################################
+
+sudo timedatectl set-ntp true
+timedatectl status
+
+##############################################
+# 4. Disable Swap
+##############################################
+
+sudo swapoff -a
+sudo sed -i '/ swap / s/^\(.*\)$/#\1/g' /etc/fstab
+
+swapon --show
+
+##############################################
+# 5. Load Required Kernel Modules
+##############################################
+
+sudo modprobe overlay
+sudo modprobe br_netfilter
+
+lsmod | grep overlay
+lsmod | grep br_netfilter
+
+##############################################
+# 6. Configure Kernel Parameters
+##############################################
+
+cat <<EOF | sudo tee /etc/sysctl.d/99-kubernetes-cri.conf
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward = 1
+EOF
+
+sudo sysctl --system
+
+##############################################
+# 7. Verify Kernel Parameters
+##############################################
+
+sysctl net.ipv4.ip_forward
+sysctl net.bridge.bridge-nf-call-iptables
+sysctl net.bridge.bridge-nf-call-ip6tables
+
+##############################################
+# 8. Check Current cgroup Version
+##############################################
+
+stat -fc %T /sys/fs/cgroup
+
+##############################################
+# 9. Enable cgroup v2 (if currently using v1)
+##############################################
+
+sudo nano /etc/default/grub
+
+# Append:
+# systemd.unified_cgroup_hierarchy=1
+
+sudo update-grub
+
+sudo reboot
+
+##############################################
+# 10. Verify cgroup v2
+##############################################
+
+stat -fc %T /sys/fs/cgroup
+
+##############################################
+# 11. Install RKE2
+##############################################
+
+curl -sfL https://get.rke2.io | sh -
+
+##############################################
+# 12. Verify Installation
+##############################################
+
+rke2 --version
+
+##############################################
+# 13. Create Configuration Directory
+##############################################
+
+sudo mkdir -p /etc/rancher/rke2
+
+##############################################
+# 14. Create config.yaml
+##############################################
+
+sudo nano /etc/rancher/rke2/config.yaml
+
+##############################################
+# Sample Configuration
+##############################################
+
+tls-san:
+  - 192.168.48.128
+  - masterserver
+
+node-ip: 192.168.48.128
+
+cluster-cidr: 10.31.0.0/16
+
+service-cidr: 10.32.0.0/16
+
+##############################################
+# 15. Enable RKE2 Service
+##############################################
+
+sudo systemctl enable rke2-server
+
+##############################################
+# 16. Start RKE2
+##############################################
+
+sudo systemctl start rke2-server
+
+##############################################
+# 17. Check Service Status
+##############################################
+
+sudo systemctl status rke2-server
+
+##############################################
+# 18. View Logs
+##############################################
+
+journalctl -u rke2-server -f
+
+##############################################
+# 19. Configure kubectl (Temporary)
+##############################################
+
+export PATH=$PATH:/var/lib/rancher/rke2/bin
+export KUBECONFIG=/etc/rancher/rke2/rke2.yaml
+
+##############################################
+# 20. Configure kubectl (Permanent)
+##############################################
+
+echo 'export PATH=$PATH:/var/lib/rancher/rke2/bin' >> ~/.bashrc
+
+echo 'export KUBECONFIG=/etc/rancher/rke2/rke2.yaml' >> ~/.bashrc
+
+source ~/.bashrc
+
+##############################################
+# 21. Verify Cluster
+##############################################
+
+kubectl version
+
+kubectl cluster-info
+
+kubectl get nodes
+
+kubectl get pods -A
+
+##############################################
+# 22. Get Worker Join Token
+##############################################
+
+sudo cat /var/lib/rancher/rke2/server/node-token
+
+##############################################
+# 23. Check Static Pods
+##############################################
+
+ls -l /var/lib/rancher/rke2/agent/pod-manifests/
+
+##############################################
+# 24. Check Container Runtime
+##############################################
+
+/var/lib/rancher/rke2/bin/crictl \
+--runtime-endpoint unix:///run/k3s/containerd/containerd.sock ps -a
+
+##############################################
+# 25. Useful Service Commands
+##############################################
+
+sudo systemctl start rke2-server
+
+sudo systemctl stop rke2-server
+
+sudo systemctl restart rke2-server
+
+sudo systemctl status rke2-server
+
+sudo systemctl enable rke2-server
+
+sudo systemctl disable rke2-server
+
+##############################################
+# 26. Useful kubectl Commands
+##############################################
+
+kubectl get nodes
+
+kubectl get pods -A
+
+kubectl get svc -A
+
+kubectl get deployments -A
+
+kubectl describe node masterserver
+
+kubectl describe pod <pod-name> -n kube-system
+
+kubectl logs <pod-name> -n kube-system
+
+kubectl cluster-info
+
+kubectl version
+
+##############################################
+# 27. Troubleshooting Commands
+##############################################
+
+journalctl -u rke2-server -n 100
+
+journalctl -u rke2-server -f
+
+stat -fc %T /sys/fs/cgroup
+
+mount | grep cgroup
+
+swapon --show
+
+ip addr
+
+hostnamectl
+
+rke2 --version
